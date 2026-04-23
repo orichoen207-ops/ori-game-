@@ -1,0 +1,95 @@
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #f4f7fb;
+  color: #1f2937;
+}
+
+.container {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+h1, h2, h3 {
+  margin-top: 0;
+}
+
+.card {
+  background: white;
+  border-radius: 18px;
+  padding: 18px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.08);
+  margin-bottom: 18px;
+}
+
+.hidden { display: none; }
+
+.row, .join-row, .topbar, .grid {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.grid > .card {
+  flex: 1 1 360px;
+}
+
+input, button {
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #d1d5db;
+  box-sizing: border-box;
+  font-size: 16px;
+}
+
+button {
+  cursor: pointer;
+  background: #2563eb;
+  color: white;
+  border: none;
+  font-weight: bold;
+}
+
+button:hover { opacity: 0.95; }
+
+label {
+  display: block;
+  margin-bottom: 6px;
+  margin-top: 10px;
+  font-weight: bold;
+}
+
+.letter-box {
+  text-align: center;
+  padding: 16px;
+  background: #eef4ff;
+  border-radius: 16px;
+  margin: 14px 0;
+}
+
+.big-letter {
+  font-size: 64px;
+  font-weight: bold;
+}
+
+.field { margin-bottom: 10px; }
+.player-row, .result-row {
+  padding: 8px 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.result-section {
+  margin-top: 18px;
+}
+
+.score-box {
+  background: #f9fafb;
+  padding: 12px;
+  border-radius: 12px;
+}
+
+.hint {
+  color: #6b7280;
+}

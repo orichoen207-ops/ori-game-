@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ארץ עיר אונליין</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="container">
+    <h1>ארץ עיר אונליין</h1>
+    <div id="screen-auth" class="card">
+      <label>שם שחקן</label>
+      <input id="playerName" placeholder="למשל: אורי" />
+      <label>מספר סיבובים</label>
+      <input id="maxRounds" type="number" min="1" max="10" value="3" />
+      <div class="row">
+        <button id="createBtn">צור חדר חדש</button>
+      </div>
+      <div class="join-row">
+        <input id="roomCode" placeholder="קוד חדר" maxlength="5" />
+        <button id="joinBtn">הצטרף לחדר</button>
+      </div>
+      <p class="hint">שחקן אחד יוצר חדר ושולח את הקוד לחברים.</p>
+    </div>
+
+    <div id="screen-room" class="hidden">
+      <div class="card">
+        <div class="topbar">
+          <div>
+            <strong>קוד חדר:</strong> <span id="roomCodeView"></span>
+          </div>
+          <div>
+            <strong>שלב:</strong> <span id="phaseView"></span>
+          </div>
+          <div>
+            <strong>סיבוב:</strong> <span id="roundView"></span>
+          </div>
+        </div>
+        <div class="letter-box">
+          <div>האות</div>
+          <div id="letterView" class="big-letter">-</div>
+          <div>זמן: <span id="timerView">0</span></div>
+        </div>
+        <button id="hostActionBtn" class="hidden"></button>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <h2>שחקנים</h2>
+          <div id="playersList"></div>
+        </div>
+
+        <div class="card">
+          <h2>טופס תשובות</h2>
+          <form id="answersForm"></form>
+          <button id="submitBtn" class="hidden">שלח תשובות</button>
+          <div id="submitStatus" class="hint"></div>
+        </div>
+      </div>
+
+      <div id="resultsCard" class="card hidden">
+        <h2>תוצאות סיבוב</h2>
+        <div id="resultsView"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const categories = ["ארץ", "עיר", "חי", "צומח", "מקצוע", "אישיות", "מאכל"];
+    const wsProtocol = location.protocol === 'https:' ? 'wss' : 'ws';
+    const socket = new WebSocket(`${wsProtocol}://${location.host}/ws`);
+
+    let state = null;
+    let me = { playerId: null, roomCode: null, isHost: false, submitted: false };
+
+    const authScreen = document.getElementById('screen-auth');
+    const roomScreen = document.getElementById('screen-room');
+    const roomCodeView = document.getElementById('roomCodeView');
+    const phaseView = document.getElementById('phaseView');
+    const roundView = document.getElementById('roundView');
+    const letterView = document.getElementById('letterView');
+    const timerView = document.getElementById('timerView');
+    const playersList = document.getElementById('playersList');
+    const answersForm = document.getElementById('answersForm');
+    const submitBtn = document.getElementById('submitBtn');
+    const submitStatus = document.getElementById('submitStatus');
+    const hostActionBtn = document.getElementById('hostActionBtn');
+    const resultsCard = document.getElementById('resultsCard');
+    const resultsView = document.getElementById('resultsView');
+
+    function send(data) {
+      socket.send(JSON.stringify(data));
+    }
+
+    function buildForm() {
+      answersForm.innerHTML = '';
+      categories.forEach(category => {
+        const wrap = document.createElement('div');
+        wrap.className = 'field';
+        wrap.innerHTML = `<label>${category}</label><input name="${category}" placeholder="${category}" />`;
+        answersForm.appendChild(wrap);
+      });
+    }
+
+    function phaseText(phase) {
+      if (phase === 'lobby') return 'מחכים להתחלה';
+      if (phase === 'playing') return 'משחקים';
+      if (phase === 'results') return 'תוצאות';
+      if (phase === 'finished') return 'נגמר';
+      return '-';
+    }
+
+    function renderPlayers() {
+      playersList.innerHTML = '';
+      state.players.forEach(player => {
+        const div = document.createElement('div');
+        div.className = 'player-row';
+        const hostTag = player.is_host ? ' 👑' : '';
+        const submittedTag = state.phase === 'playing' ? (player.submitted ? ' ✅' : ' ⏳') : '';
+        div.textContent = `${player.name}${hostTag} — ${player.score} נק'${submittedTag}`;
+        playersList.appendChild(div);
+      });
+    }
+
+    function renderResults() {
+      resultsView.innerHTML = '';
+      if (!state.results) {
+        resultsCard.classList.add('hidden');
+        return;
+      }
+      resultsCard.classList.remove('hidden');
+
+      const scoreBox = document.createElement('div');
+      scoreBox.className = 'score-box';
+      state.players.forEach(player => {
+        const roundScore = state.results.round_scores[player.player_id] || 0;
+        const p = document.createElement('div');
+        p.textContent = `${player.name}: ${roundScore} נקודות בסיבוב`;
+        scoreBox.appendChild(p);
+      });
+      resultsView.appendChild(scoreBox);
+
+      Object.entries(state.results.categories).forEach(([category, rows]) => {
+        const section = document.createElement('div');
+        section.className = 'result-section';
+        const title = document.createElement('h3');
+        title.textContent = category;
+        section.appendChild(title);
+        rows.forEach(row => {
+          const div = document.createElement('div');
+          div.className = 'result-row';
+          div.textContent = `${row.name}: ${row.answer || '-'} (${row.points} נק')`;
+          section.appendChild(div);
+        });
+        resultsView.appendChild(section);
+      });
+    }
+
+    function render() {
+      if (!state) return;
+      authScreen.classList.add('hidden');
+      roomScreen.classList.remove('hidden');
+
+      const myPlayer = state.players.find(p => p.player_id === me.playerId);
+      me.isHost = !!myPlayer?.is_host;
+      me.submitted = !!myPlayer?.submitted;
+
+      roomCodeView.textContent = state.room_code;
+      phaseView.textContent = phaseText(state.phase);
+      roundView.textContent = `${state.round_number} / ${state.max_rounds}`;
+      letterView.textContent = state.letter || '-';
+      timerView.textContent = state.seconds_left || 0;
+
+      renderPlayers();
+      renderResults();
+
+      submitBtn.classList.add('hidden');
+      hostActionBtn.classList.add('hidden');
+      submitStatus.textContent = '';
+      Array.from(answersForm.querySelectorAll('input')).forEach(input => input.disabled = true);
+
+      if (state.phase === 'lobby' && me.isHost) {
+        hostActionBtn.textContent = 'התחל משחק';
+        hostActionBtn.classList.remove('hidden');
+        hostActionBtn.onclick = () => send({ action: 'start_game', room_code: me.roomCode });
+      }
+
+      if (state.phase === 'playing') {
+        Array.from(answersForm.querySelectorAll('input')).forEach(input => input.disabled = me.submitted);
+        submitBtn.classList.remove('hidden');
+        if (me.submitted) submitStatus.textContent = 'שלחת תשובות. מחכים לשאר השחקנים.';
+      }
+
+      if ((state.phase === 'results' || state.phase === 'finished') && me.isHost && state.phase !== 'finished') {
+        hostActionBtn.textContent = 'לסיבוב הבא';
+        hostActionBtn.classList.remove('hidden');
+        hostActionBtn.onclick = () => send({ action: 'next_round', room_code: me.roomCode });
+      }
+    }
+
+    document.getElementById('createBtn').onclick = () => {
+      const name = document.getElementById('playerName').value.trim();
+      const maxRounds = Number(document.getElementById('maxRounds').value || 3);
+      send({ action: 'create_room', name, max_rounds: maxRounds });
+    };
+
+    document.getElementById('joinBtn').onclick = () => {
+      const name = document.getElementById('playerName').value.trim();
+      const roomCode = document.getElementById('roomCode').value.trim().toUpperCase();
+      send({ action: 'join_room', name, room_code: roomCode });
+    };
+
+    submitBtn.onclick = () => {
+      const formData = new FormData(answersForm);
+      const answers = {};
+      categories.forEach(category => answers[category] = formData.get(category) || '');
+      send({ action: 'submit_answers', room_code: me.roomCode, answers });
+    };
+
+    socket.onmessage = (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg.type === 'joined') {
+        me.playerId = msg.player_id;
+        me.roomCode = msg.room_code;
+        buildForm();
+      } else if (msg.type === 'state') {
+        state = msg.state;
+        render();
+      } else if (msg.type === 'error') {
+        alert(msg.message);
+      }
+    };
+
+    buildForm();
+  </script>
+</body>
+</html>
